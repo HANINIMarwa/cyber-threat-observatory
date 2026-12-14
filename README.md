@@ -239,7 +239,7 @@ travail rendu pendant celui-ci :
 - La pile Docker est une configuration de développement : sécurité Elasticsearch désactivée,
   Airflow en mode `standalone`, `DEBUG` Django activé.
 
-## Auteure
+## Auteur
 
 **Marwa Hanini** — [GitHub @HANINIMarwa](https://github.com/HANINIMarwa) ·
 [LinkedIn](https://www.linkedin.com/in/marwa-hanini-9421663b5)
