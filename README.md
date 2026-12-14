@@ -9,6 +9,8 @@ taxonomie du guide de bonnes pratiques CMRPI/AUSIM, les stocke dans PostgreSQL e
 Elasticsearch, puis en tire des statistiques et une prévision de tendance. Les résultats sont
 restitués par une API REST, un tableau de bord web et des rapports sectoriels PDF.
 
+📘 Explication détaillée de tout le projet : [docs/PROJET_DETAILLE.md](docs/PROJET_DETAILLE.md)
+
 ![Dashboard](docs/dashboard.png)
 
 ```
