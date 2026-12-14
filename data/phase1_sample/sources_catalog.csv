@@ -1,0 +1,12 @@
+name,type,url,status,http_code,last_checked,note
+LeNetExpert – stats numériques,webography,http://www.lenetexpert.fr/les-statistiques-du-numerique-usages-risques-cybercriminalite/,active,200,2026-07-07,
+Rex Mundi (Wikipedia),webography,https://fr.wikipedia.org/wiki/Rex_Mundi,active,200,2026-07-07,case study reference
+Symantec 2012 release,webography,https://www.symantec.com/fr/fr/about/news/release/article.jsp?prid=20120626_01,dead,404,2026-07-07,dated 2012
+ITU News 2010,webography,https://www.itu.int/net/itunews/issues/2010/09/20-fr.aspx,dead,404,2026-07-07,known dead
+Norton – Sandra story,webography,http://ca-fr.norton.com/cybercrime-stories-sandra/article,dead,404,2026-07-07,social-engineering example
+Abuse.ch URLhaus,live_feed,https://urlhaus-api.abuse.ch/,active,200,2026-07-07,needs Auth-Key
+Abuse.ch MalwareBazaar,live_feed,https://bazaar.abuse.ch/api/,active,200,2026-07-07,needs Auth-Key
+NIST NVD,live_feed,https://services.nvd.nist.gov/rest/json/cves/2.0,active,200,2026-07-07,api key optional
+AlienVault OTX,live_feed,https://otx.alienvault.com/api,active,200,2026-07-07,needs API key
+CNSS breach 2025,case_study,https://www.resecurity.com/blog/article/cybercriminals-attacked-national-social-security-fund-of-morocco-millions-of-digital-identities-at-risk-of-data-breach,active,200,2026-07-07,Moroccan pilot case
+Verizon DBIR 2026,case_study,https://www.verizon.com/business/resources/reports/dbir/,active,200,2026-07-07,SMB stats

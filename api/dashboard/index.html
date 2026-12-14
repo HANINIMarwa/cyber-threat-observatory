@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<title>Observatoire cybermenaces — Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+
+<!-- React + Recharts + Babel (CDN, no build step). Versions are pinned: unpinned
+     @babel/standalone now resolves to Babel 8, whose JSX output uses ES imports.
+     prop-types must load before Recharts (UMD dependency). -->
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/prop-types@15.8.1/prop-types.min.js"></script>
+<script src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js"></script>
+<script src="https://unpkg.com/@babel/standalone@7.26.10/babel.min.js"></script>
+
+<style>
+  :root {
+    --bg: #f4f6fb;
+    --card: #ffffff;
+    --ink: #1f3864;
+    --ink-soft: #5b7bae;
+    --line: #e2e8f0;
+    --accent: #2563eb;
+    --danger: #dc2626;
+    --warn: #d97706;
+    --ok: #16a34a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--ink); }
+  header { background: var(--ink); color: #fff; padding: 18px 28px;
+           display: flex; align-items: center; justify-content: space-between; gap: 20px;
+           flex-wrap: wrap; }
+  header .brand { min-width: 0; }
+  header h1 { margin: 0; font-size: 20px; font-weight: 700; }
+  header p  { margin: 4px 0 0; font-size: 13px; opacity: 0.85; }
+  .export-bar { display: flex; gap: 8px; flex-wrap: wrap; }
+  .export-bar button {
+    background: #ffffff; color: var(--ink); border: 1px solid rgba(255,255,255,0.4);
+    padding: 8px 14px; border-radius: 6px; font-size: 13px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    transition: background 0.15s, transform 0.05s;
+  }
+  .export-bar button:hover { background: #eff3fb; }
+  .export-bar button:active { transform: translateY(1px); }
+  .export-bar button:disabled { opacity: 0.6; cursor: wait; }
+  .export-bar .icon { font-size: 14px; }
+  main { padding: 24px 28px; max-width: 1400px; margin: 0 auto; }
+
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+              gap: 16px; margin-bottom: 24px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+         padding: 16px 18px; }
+  .kpi .label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px;
+                color: var(--ink-soft); }
+  .kpi .value { font-size: 28px; font-weight: 700; margin-top: 6px; }
+  .kpi .sub   { font-size: 12px; color: var(--ink-soft); margin-top: 4px; }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+          padding: 16px 18px; margin-bottom: 16px; }
+  .card h3 { margin: 0 0 12px; font-size: 15px; color: var(--ink); }
+  .card .hint { font-size: 12px; color: var(--ink-soft); margin-top: 8px; }
+  .loading, .empty { color: var(--ink-soft); font-style: italic; padding: 24px 0; text-align: center; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px;
+           background: #eff3fb; color: var(--ink); }
+  .badge.warn { background: #fef3c7; color: var(--warn); }
+  .filters { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+  .filters select { padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line);
+                    font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--ink-soft); font-weight: 600; font-size: 11px; text-transform: uppercase; }
+  footer { color: var(--ink-soft); font-size: 12px; text-align: center; padding: 24px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" data-presets="react">
+const { useEffect, useState } = React;
+const R = window.Recharts;
+const {
+  BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, Legend,
+  CartesianGrid, ResponsiveContainer, PieChart, Pie, Cell,
+} = R;
+
+// ---------------------------------------------------------------------------
+// The API base is same-origin by default. Set window.API_BASE before this
+// script to point at a different host during development.
+// ---------------------------------------------------------------------------
+const API_BASE = window.API_BASE || "http://localhost:8000";
+
+async function api(path) {
+  const r = await fetch(`${API_BASE}${path}`);
+  if (!r.ok) throw new Error(`${path} → ${r.status}`);
+  return r.json();
+}
+
+const PALETTE = ["#1f3864","#2563eb","#16a34a","#d97706","#dc2626",
+                 "#7c3aed","#0891b2","#c2410c","#4d7c0f","#be185d","#334155"];
+
+// ---------------------------------------------------------------------------
+
+function KPI({ label, value, sub, tone }) {
+  const color = tone === "warn" ? "var(--warn)" :
+                tone === "ok"   ? "var(--ok)"   : "var(--ink)";
+  return (
+    <div className="kpi">
+      <div className="label">{label}</div>
+      <div className="value" style={{ color }}>{value}</div>
+      {sub && <div className="sub">{sub}</div>}
+    </div>
+  );
+}
+
+function KPIStrip() {
+  const [data, setData] = useState(null);
+  useEffect(() => { api("/api/summary/").then(setData).catch(console.error); }, []);
+  if (!data) return <div className="loading">Chargement des indicateurs…</div>;
+  const trend = data.trend_per_week;
+  const trendStr = trend == null ? "—"
+                                 : `${trend >= 0 ? "+" : ""}${trend.toFixed(1)} / semaine`;
+  return (
+    <div className="kpi-grid">
+      <KPI label="Incidents totaux"   value={data.total_incidents.toLocaleString("fr")} />
+      <KPI label="Vecteur dominant"   value={data.top_vector || "—"}
+           sub={`${data.top_vector_share_pct}% des incidents`} />
+      <KPI label="Tendance (agrégat)" value={trendStr}
+           tone={trend > 0 ? "warn" : "ok"}
+           sub={`${data.history_days} jours d’historique`} />
+      <KPI label="Statut du pipeline" value="Actif" tone="ok"
+           sub="Ingestion quotidienne via Airflow" />
+    </div>
+  );
+}
+
+function VectorBar() {
+  const [rows, setRows] = useState(null);
+  useEffect(() => { api("/api/stats/by_vector/").then(setRows).catch(console.error); }, []);
+  if (!rows) return <div className="loading">Chargement…</div>;
+  return (
+    <div className="card">
+      <h3>Répartition par vecteur de menace</h3>
+      <ResponsiveContainer width="100%" height={280}>
+        <BarChart data={rows} margin={{ top: 5, right: 20, left: 0, bottom: 30 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
+          <XAxis dataKey="threat_vector" angle={-25} textAnchor="end" height={70}
+                 tick={{ fontSize: 11 }} />
+          <YAxis tick={{ fontSize: 11 }} />
+          <Tooltip />
+          <Bar dataKey="n" fill="#2563eb" isAnimationActive={false} />
+        </BarChart>
+      </ResponsiveContainer>
+      <div className="hint">Source : ingestion multi-flux (URLhaus, MalwareBazaar, NVD, OTX).</div>
+    </div>
+  );
+}
+
+function CategoryPie() {
+  const [rows, setRows] = useState(null);
+  useEffect(() => { api("/api/stats/by_category/").then(setRows).catch(console.error); }, []);
+  if (!rows) return <div className="loading">Chargement…</div>;
+  return (
+    <div className="card">
+      <h3>Répartition par catégorie de menace</h3>
+      <ResponsiveContainer width="100%" height={280}>
+        <PieChart>
+          <Pie data={rows} dataKey="n" nameKey="threat_category"
+               cx="50%" cy="50%" outerRadius={90} label isAnimationActive={false}>
+            {rows.map((_, i) => <Cell key={i} fill={PALETTE[i % PALETTE.length]} />)}
+          </Pie>
+          <Legend />
+          <Tooltip />
+        </PieChart>
+      </ResponsiveContainer>
+      <div className="hint">Taxonomie dérivée du guide CMRPI/AUSIM (Section 1).</div>
+    </div>
+  );
+}
+
+function DailyTrend() {
+  const [vector, setVector] = useState("");
+  const [rows, setRows] = useState(null);
+  const [vectors, setVectors] = useState([]);
+
+  useEffect(() => {
+    api("/api/stats/by_vector/").then(v => setVectors(v.map(x => x.threat_vector)));
+  }, []);
+  useEffect(() => {
+    setRows(null);
+    const q = vector ? `?vector=${encodeURIComponent(vector)}` : "";
+    api(`/api/stats/daily/${q}`).then(setRows).catch(console.error);
+  }, [vector]);
+
+  return (
+    <div className="card">
+      <h3>Volumes journaliers d’incidents</h3>
+      <div className="filters">
+        <select value={vector} onChange={e => setVector(e.target.value)}>
+          <option value="">Tous vecteurs (agrégat)</option>
+          {vectors.map(v => <option key={v} value={v}>{v}</option>)}
+        </select>
+      </div>
+      {!rows ? <div className="loading">Chargement…</div> :
+        <ResponsiveContainer width="100%" height={260}>
+          <LineChart data={rows}>
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
+            <XAxis dataKey="ds" tick={{ fontSize: 11 }} />
+            <YAxis tick={{ fontSize: 11 }} />
+            <Tooltip />
+            <Line type="monotone" dataKey="y" stroke="#1f3864" strokeWidth={2} dot={false} isAnimationActive={false} />
+          </LineChart>
+        </ResponsiveContainer>}
+    </div>
+  );
+}
+
+function Forecast() {
+  const [vector, setVector] = useState("");
+  const [res, setRes] = useState(null);
+  const [vectors, setVectors] = useState([]);
+
+  useEffect(() => {
+    api("/api/stats/by_vector/").then(v => setVectors(v.map(x => x.threat_vector)));
+  }, []);
+  useEffect(() => {
+    setRes(null);
+    const q = vector ? `?vector=${encodeURIComponent(vector)}` : "";
+    api(`/api/predict/${q}`).then(setRes).catch(console.error);
+  }, [vector]);
+
+  return (
+    <div className="card">
+      <h3>Prévision de tendance (14 jours)</h3>
+      <div className="filters">
+        <select value={vector} onChange={e => setVector(e.target.value)}>
+          <option value="">Tous vecteurs (agrégat)</option>
+          {vectors.map(v => <option key={v} value={v}>{v}</option>)}
+        </select>
+      </div>
+      {!res ? <div className="loading">Chargement…</div> :
+        res.status === "insufficient_data" ?
+          <div className="empty">
+            <span className="badge warn">Données insuffisantes</span>
+            <p style={{ marginTop: 12 }}>{res.message}</p>
+          </div> :
+          <>
+            <div style={{ marginBottom: 8, fontSize: 13, color: "var(--ink-soft)" }}>
+              Historique : {res.n_days_history} jours ·
+              Erreur moyenne (MAE) : {res.mae_in_sample} ·
+              Tendance : {res.trend_per_week >= 0 ? "+" : ""}{res.trend_per_week}/semaine
+            </div>
+            <ResponsiveContainer width="100%" height={220}>
+              <LineChart data={res.forecast}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
+                <XAxis dataKey="ds" tick={{ fontSize: 11 }} />
+                <YAxis tick={{ fontSize: 11 }} />
+                <Tooltip />
+                <Line type="monotone" dataKey="yhat" stroke="#dc2626" strokeWidth={2}
+                      strokeDasharray="4 3" dot={false} isAnimationActive={false} />
+              </LineChart>
+            </ResponsiveContainer>
+            <div className="hint">
+              Modèle interprétable (régression linéaire sur tendance + saisonnalité
+              hebdomadaire). Prédictions indicatives.
+            </div>
+          </>}
+    </div>
+  );
+}
+
+function RecentIncidents() {
+  const [rows, setRows] = useState(null);
+  useEffect(() => {
+    api("/api/incidents/?limit=10&ordering=-date_observed")
+      .then(r => setRows(r.results || r));
+  }, []);
+  if (!rows) return <div className="card"><h3>Incidents récents</h3><div className="loading">Chargement…</div></div>;
+  return (
+    <div className="card">
+      <h3>Incidents récents (10 derniers)</h3>
+      <table>
+        <thead>
+          <tr><th>Date</th><th>Source</th><th>Vecteur</th><th>Sévérité</th><th>Indicateur</th></tr>
+        </thead>
+        <tbody>
+          {rows.map(i => (
+            <tr key={i.id}>
+              <td>{i.date_observed}</td>
+              <td>{i.source}</td>
+              <td>{i.threat_vector}</td>
+              <td><span className="badge">{i.severity}</span></td>
+              <td style={{ fontFamily: "monospace", fontSize: 11 }}>
+                {(i.indicator || "").slice(0, 60)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ExportBar() {
+  // Each button owns its own "busy" state so users see feedback while the PDF
+  // is being generated (can take a few seconds).
+  const [busy, setBusy] = useState(null);   // 'csv' | 'pdf' | null
+
+  async function downloadFile(path, kind) {
+    setBusy(kind);
+    try {
+      const r = await fetch(`${API_BASE}${path}`);
+      if (!r.ok) throw new Error(`${r.status}`);
+      // Read filename from Content-Disposition when present, else fall back.
+      const cd = r.headers.get("Content-Disposition") || "";
+      const match = cd.match(/filename="?([^";]+)"?/i);
+      const name = match ? match[1] : (kind === "csv" ? "incidents.csv" : "rapport.pdf");
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      alert(`Échec du téléchargement (${kind.toUpperCase()}) : ${e.message}`);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="export-bar">
+      <button onClick={() => downloadFile("/api/export/csv/", "csv")} disabled={busy !== null}>
+        <span className="icon">📄</span>
+        {busy === "csv" ? "Préparation…" : "Télécharger CSV"}
+      </button>
+      <button onClick={() => downloadFile("/api/export/pdf/", "pdf")} disabled={busy !== null}>
+        <span className="icon">📑</span>
+        {busy === "pdf" ? "Génération…" : "Télécharger PDF"}
+      </button>
+    </div>
+  );
+}
+
+function App() {
+  return (
+    <div>
+      <header>
+        <div className="brand">
+          <h1>Observatoire cybermenaces — PME Maroc</h1>
+          <p>CMRPI / EMC — Projet N°11 · Portail de visualisation</p>
+        </div>
+        <ExportBar />
+      </header>
+      <main>
+        <KPIStrip />
+        <div className="grid">
+          <VectorBar />
+          <CategoryPie />
+          <DailyTrend />
+          <Forecast />
+        </div>
+        <RecentIncidents />
+      </main>
+      <footer>Données via API Django · Prédictions via scikit-learn (interprétable)</footer>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>

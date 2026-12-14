@@ -1,0 +1,38 @@
+# --- secrets : ne jamais commiter ---
+.env
+.env.*
+*.env
+!.env.example
+*.pem
+*.key
+
+# --- environnements Python ---
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# --- JavaScript ---
+node_modules/
+
+# --- données des volumes Docker / bases locales ---
+pgdata/
+esdata/
+postgres-data/
+elasticsearch-data/
+airflow/logs/
+logs/
+*.db
+*.sqlite3
+
+# --- sorties générées ---
+output/
+reports/output/
+
+# --- IDE / OS ---
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

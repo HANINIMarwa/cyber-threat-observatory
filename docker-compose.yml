@@ -1,0 +1,83 @@
+# docker-compose.yml — Observatoire stack (Jalon 2)
+# Postgres (structured storage) + Elasticsearch (search/Kibana) + Airflow (orchestration)
+#
+# Start everything:   docker compose up -d
+# Airflow UI:         http://localhost:${AIRFLOW_PORT:-8080}   (user: admin — password: see README)
+# Kibana:             http://localhost:5601
+# Postgres:           localhost:5432  (observatoire / observatoire)
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: observatoire
+      POSTGRES_PASSWORD: observatoire
+      POSTGRES_DB: observatoire
+    ports:
+      - "${PG_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U observatoire"]
+      interval: 5s
+      retries: 10
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.14.0
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false     # dev only — fine for a PFA local stack
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "9200:9200"
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200 >/dev/null || exit 1"]
+      interval: 10s
+      retries: 12
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.14.0
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+    ports:
+      - "5601:5601"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
+  airflow:
+    image: apache/airflow:2.9.2
+    # 'standalone' = all-in-one dev mode: webserver + scheduler + auto-created admin user
+    command: standalone
+    environment:
+      - AIRFLOW__CORE__EXECUTOR=LocalExecutor
+      - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://observatoire:observatoire@postgres/observatoire
+      - AIRFLOW__CORE__LOAD_EXAMPLES=False
+      # our own env vars, read by config.py inside the DAG:
+      - ABUSE_CH_AUTH_KEY=${ABUSE_CH_AUTH_KEY}
+      - NVD_API_KEY=${NVD_API_KEY}
+      - OTX_API_KEY=${OTX_API_KEY}
+      - OBS_PG_DSN=postgresql://observatoire:observatoire@postgres:5432/observatoire
+      - OBS_ES_URL=http://elasticsearch:9200
+    ports:
+      - "${AIRFLOW_PORT:-8080}:8080"
+    volumes:
+      - ./dags:/opt/airflow/dags
+      # mount project modules so the DAG can import scrapers/taxonomy/models/etl:
+      - ./scrapers:/opt/airflow/project/scrapers
+      - ./etl:/opt/airflow/project/etl
+      - ./taxonomy.py:/opt/airflow/project/taxonomy.py
+      - ./models.py:/opt/airflow/project/models.py
+      - ./config.py:/opt/airflow/project/config.py
+    depends_on:
+      postgres:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  esdata:
